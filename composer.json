@@ -1,9 +1,15 @@
 {
     "name": "ikidnapmyself/laravel-ai-cost-tracker",
-    "description": "Laravel AI cost tracker: records every model call, prices its token usage, caps usage and reconciles it against the provider's own usage report",
-    "keywords": ["ai", "llm", "cost-tracking", "token-usage", "openai", "anthropic", "usage-limits", "laravel"],
+    "description": "Laravel AI cost tracker: records every OpenAI, Anthropic and Gemini call, prices token usage with prompt caching, caps daily usage and reconciles it with the provider usage report",
+    "keywords": ["laravel", "laravel-package", "ai", "llm", "openai", "anthropic", "gemini", "laravel-ai", "token-usage", "token-tracking", "cost-tracking", "llm-cost", "ai-cost", "usage-limits", "usage-tracking", "prompt-caching", "llm-observability", "finops", "reconciliation"],
+    "homepage": "https://ikidnapmyself.github.io/laravel-ai-cost-tracker/",
     "type": "library",
     "license": "MIT",
+    "support": {
+        "issues": "https://github.com/ikidnapmyself/laravel-ai-cost-tracker/issues",
+        "source": "https://github.com/ikidnapmyself/laravel-ai-cost-tracker",
+        "docs": "https://ikidnapmyself.github.io/laravel-ai-cost-tracker/"
+    },
     "authors": [
         {
             "name": "Burak"

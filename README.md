@@ -1,6 +1,11 @@
 # Laravel AI cost tracker: token usage, prices and caps
 
 [![CI](https://github.com/ikidnapmyself/laravel-ai-cost-tracker/actions/workflows/ci.yml/badge.svg)](https://github.com/ikidnapmyself/laravel-ai-cost-tracker/actions/workflows/ci.yml)
+[![PHP 8.4+](https://img.shields.io/badge/php-8.4%2B-777bb4)](composer.json)
+[![Laravel 13](https://img.shields.io/badge/laravel-13-ff2d20)](composer.json)
+[![MIT License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+**[See it work on the website →](https://ikidnapmyself.github.io/laravel-ai-cost-tracker/)** Watch one day of priced, capped and reconciled calls, or make some yourself in the browser.
 
 Records every AI model call your Laravel app makes, prices its token usage from a price table you keep in config, caps how many calls can be made, and reconciles the recorded tokens against the usage report of the provider.
 

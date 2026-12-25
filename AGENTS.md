@@ -22,7 +22,8 @@ Composer package `ikidnapmyself/laravel-ai-cost-tracker`, MIT. Records every AI 
 ## Wording
 
 - Say what it does: tracks, prices, caps, reconciles. Don't promise exact invoices. The provider's invoice is the truth.
-- Packagist keywords: `ai, llm, cost-tracking, token-usage, openai, anthropic, usage-limits, laravel`.
+- Packagist keywords and GitHub topics live in `composer.json` and the repo settings. Keep them in step.
+- The site in `docs/` is the homepage. It may link the sibling packages. The package code may not.
 - The README's first heading repeats the search phrase, for example: "Laravel AI cost tracker: token usage, prices and caps".
 
 ## Stack and checks
