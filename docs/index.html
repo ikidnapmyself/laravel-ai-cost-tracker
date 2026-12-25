@@ -1,0 +1,664 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Laravel AI cost tracker</title>
+<meta name="claude:search" content="Project site for a Laravel package that records every AI model call, prices its token usage from a price table, caps calls per day and reconciles recorded tokens against the provider's usage report. A guided nine-step story with sample data shows a priced call, a prompt cache hit, a rejected reply, a provider outage, an unpriced model, a daily cap, a failed charge and its retry, and a morning reconciliation, in plain words or code. Visitors can also make calls themselves. White page with a cobalt accent, like an interactive explainer or package landing page.">
+<meta name="description" content="Records every AI model call your Laravel app makes, prices its tokens, caps usage and reconciles it against what the provider reports.">
+<link rel="canonical" href="https://ikidnapmyself.github.io/laravel-ai-cost-tracker/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Laravel AI cost tracker: token usage, prices and caps">
+<meta property="og:description" content="Every call recorded, every token priced, every day checked against the provider's own report. Watch one day or try it in your browser.">
+<meta property="og:url" content="https://ikidnapmyself.github.io/laravel-ai-cost-tracker/">
+<meta name="twitter:card" content="summary">
+<meta name="theme-color" content="#1f47c4">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231f47c4'/%3E%3Cpath d='M8 23V17M14 23V11M20 23V14M26 23V8' stroke='white' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Libre+Caslon+Text:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1119);--ink:light-dark(#14161a,#e4e8f0);--soft:light-dark(#5a6070,#9aa3b5);--rule:light-dark(#dfe2e8,#242b3b);--panel:light-dark(#f4f5f8,#131826);--acc:light-dark(#1f47c4,#8aa6ff);--accbg:light-dark(#1f47c4,#1c2f6b);--tint:light-dark(#e9eefb,#17213d);--onacc:#ffffff;--bad:light-dark(#b3261e,#ff8a80);--badbg:light-dark(#fdecea,#3a1714);--warn:light-dark(#8a5a00,#f2c46b);--warnbg:light-dark(#fff4d6,#33280f);--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Libre Caslon Text",Georgia,serif;font-weight:400;line-height:1.08;margin:0}
+h2{font-size:clamp(28px,3.4vw,40px);max-width:24ch}
+h3{font-size:18px;margin:0 0 8px;line-height:1.3}
+p{margin:0 0 12px;max-width:68ch}
+a{color:var(--acc)}
+code,pre{font-family:var(--mono)}
+code{font-size:.92em;overflow-wrap:anywhere}
+.scroll{overflow-x:auto}
+pre{overflow-x:auto;margin:0;background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:14px;font-size:14px;line-height:1.5}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+nav{border-bottom:1px solid var(--rule)}
+nav .wrap{display:flex;flex-wrap:wrap;gap:8px 22px;align-items:center}
+nav b{font-family:"Libre Caslon Text",Georgia,serif;font-weight:700;font-size:18px;margin-right:auto}
+nav a{text-decoration:none;color:var(--ink);font-weight:500}
+nav a:hover{color:var(--acc)}
+.install{display:flex;gap:8px}
+.install code{flex:1;display:flex;align-items:center;background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:10px 12px;font-size:14px}
+button{font:inherit;font-size:16px;color:inherit;min-height:44px;border-radius:6px;border:1px solid var(--rule);background:var(--bg);padding:8px 14px;cursor:pointer;font-weight:500}
+button:hover{border-color:var(--acc);color:var(--acc)}
+button.main{background:var(--acc);border-color:var(--acc);color:var(--onacc)}
+button.main:hover{filter:brightness(1.08);color:var(--onacc)}
+button.warn:hover{border-color:var(--bad);color:var(--bad)}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.bar{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;justify-content:space-between;margin-bottom:18px}
+.seg{display:inline-flex;border:1px solid var(--rule);border-radius:8px;padding:3px;background:var(--panel)}
+.seg button{border:0;background:transparent;min-height:40px;border-radius:6px}
+.seg button[aria-pressed=true]{background:var(--acc);color:var(--onacc)}
+.nav2{display:flex;gap:8px;align-items:center}
+.nav2 span{color:var(--soft);font-size:14px;margin-right:4px}
+.tour{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:24px}
+.card{background:var(--tint);border-radius:10px;padding:20px}
+.card .n{font-size:14px;color:var(--acc);font-weight:600;margin-bottom:4px}
+.card h3{font-family:"Libre Caslon Text",Georgia,serif;font-weight:400;font-size:clamp(22px,2.4vw,28px)}
+.card pre{background:var(--bg);margin-bottom:12px}
+.res{border-left:4px solid var(--acc);background:var(--bg);padding:8px 12px;font-size:15px;border-radius:0 6px 6px 0}
+.res.bad{border-color:var(--bad)}
+.res b{display:block}
+ol.steps{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:2px}
+ol.steps button{width:100%;text-align:left;border:0;border-radius:6px;background:transparent;display:grid;grid-template-columns:28px minmax(0,1fr);gap:8px;font-weight:400;padding:8px 10px}
+ol.steps button:hover{background:var(--panel);color:inherit}
+ol.steps button[aria-current=step]{background:var(--panel);font-weight:600}
+ol.steps i{font-style:normal;color:var(--soft);font-variant-numeric:tabular-nums}
+ol.steps .done i{color:var(--acc)}
+.book{border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.book h3{padding:14px 16px 0;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:baseline}
+.book h3 small{font-weight:400;font-size:13px;color:var(--soft)}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600;color:var(--soft);font-size:13px}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+td .sub{display:block;font-size:12px;color:var(--soft)}
+.tag{display:inline-block;font-size:12px;font-weight:600;border-radius:4px;padding:1px 7px}
+.tag.accepted{background:var(--tint);color:var(--acc)}
+.tag.rejected{background:var(--warnbg);color:var(--warn)}
+.tag.failed{background:var(--badbg);color:var(--bad)}
+.tag.flag{background:var(--badbg);color:var(--bad)}
+.tag.none{background:var(--panel);color:var(--soft)}
+tr.new td{animation:flash 1.6s ease-out}
+@keyframes flash{from{background:color-mix(in srgb,var(--acc) 25%,transparent)}to{background:transparent}}
+@media(prefers-reduced-motion:reduce){tr.new td{animation:none}}
+.side{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;margin-top:16px}
+.pane{border:1px solid var(--rule);border-radius:10px;padding:14px 16px}
+.meter{display:grid;gap:10px;font-size:15px}
+.meter .row{display:flex;justify-content:space-between;gap:8px}
+.track{height:10px;border-radius:5px;background:var(--panel);overflow:hidden;margin-top:4px}
+.track i{display:block;height:100%;background:var(--acc)}
+.track i.full{background:var(--bad)}
+.kv{display:grid;gap:6px;font-size:15px}
+.kv div{display:flex;justify-content:space-between;gap:8px}
+.kv b{font-variant-numeric:tabular-nums}
+.ok{color:var(--acc);font-weight:600}
+.fail{color:var(--bad);font-weight:600}
+.recon{margin-top:16px}
+.recon td.off{color:var(--bad);font-weight:600}
+.blue{background:var(--accbg);color:var(--onacc)}
+.blue h2{color:var(--onacc)}
+.ideas{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px;margin-top:28px}
+.ideas div{border-top:3px solid rgba(255,255,255,.85);padding-top:14px}
+.ideas b{display:block;font-size:19px;margin-bottom:6px}
+.ideas span{opacity:.92;display:block}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px 56px;align-items:start}
+.codehead{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:18px 0 8px}
+.codehead span{font-weight:600}
+.matrix td:not(:first-child){color:var(--acc)}
+.cmds td:first-child{font-family:var(--mono);white-space:nowrap}
+.note{font-size:13px;color:var(--soft);margin-top:12px}
+footer{border-top:1px solid var(--rule);font-size:14px;color:var(--soft)}
+footer .wrap{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between}
+.hero{text-align:center;padding-block:clamp(48px,8vw,112px) clamp(24px,4vw,48px)}
+.hero h1{margin:0 auto;max-width:18ch;font-size:clamp(34px,5.4vw,60px)}
+.lede{font-size:clamp(19px,2.2vw,24px);color:var(--soft);margin:20px auto 0;max-width:36ch;line-height:1.4}
+.ctas{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin:28px 0 22px}
+.btn{display:inline-flex;align-items:center;min-height:48px;padding:10px 24px;border-radius:999px;border:1px solid var(--acc);color:var(--acc);text-decoration:none;font-weight:600}
+.btn.main{background:var(--acc);color:var(--onacc)}
+.btn:hover{filter:brightness(1.08)}
+.hero .install{max-width:620px;margin:0 auto;text-align:left}
+.fine{font-size:14px;color:var(--soft);margin:10px auto 0}
+.head{text-align:center;margin-bottom:24px}
+.head h2{margin:0 auto}
+.head p{margin:12px auto 20px;color:var(--soft);font-size:18px}
+.modes{display:inline-flex;background:var(--panel);border:1px solid var(--rule);border-radius:999px;padding:4px}
+.modes button{border:0;border-radius:999px;background:transparent;min-height:44px;padding:8px 22px;font-weight:600}
+.modes button[aria-selected=true]{background:var(--acc);color:var(--onacc)}
+#tryCol{display:grid;gap:14px;align-content:start}
+.tcard{border:1px solid var(--rule);border-radius:14px;padding:18px;display:grid;gap:12px;background:var(--bg)}
+.tcard h3{margin:0;font-size:19px}
+.tcard p{margin:0;font-size:15px;color:var(--soft)}
+.pick{display:flex;flex-wrap:wrap;gap:8px}
+.pick button{border-radius:999px;min-height:40px;padding:6px 16px}
+.pick button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.acts{display:flex;flex-wrap:wrap;gap:8px}
+.acts>*{flex:1 1 160px}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);width:min(560px,calc(100% - 32px));background:var(--ink);color:var(--bg);border-radius:14px;padding:14px 18px;box-shadow:0 12px 40px rgba(0,0,0,.25);z-index:10;font-size:15px}
+.toast b{display:block}
+.toast.bad{background:var(--bad);color:#fff}
+[hidden]{display:none!important}
+@media(max-width:960px){.tour,.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:700px){.ideas,.side{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px}.stack td{display:flow-root;border:0;padding:3px 10px;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--soft)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<nav class="band" style="padding-block:14px">
+  <div class="wrap">
+    <b>laravel-ai-cost-tracker</b>
+    <a href="#story" data-mode-link="story">The story</a>
+    <a href="#try" data-mode-link="try">Try it</a>
+    <a href="#limits">What it isn't</a>
+    <a href="#start">For developers</a>
+    <a href="#checks">Checks</a>
+    <a href="https://github.com/ikidnapmyself/laravel-ai-cost-tracker">GitHub</a>
+  </div>
+</nav>
+
+<header class="band hero">
+  <div class="wrap">
+    <h1>Laravel AI cost tracker: token usage, prices and caps</h1>
+    <p class="lede">Every model call recorded. Every token priced. Every day checked against what the provider says it billed.</p>
+    <div class="ctas">
+      <a class="btn main" href="#story" data-mode-link="story">Watch one day</a>
+      <a class="btn" href="#try" data-mode-link="try">Make some calls</a>
+    </div>
+    <div class="install">
+      <code id="cmd">composer require ikidnapmyself/laravel-ai-cost-tracker</code>
+      <button type="button" data-copy="cmd">Copy</button>
+    </div>
+    <p class="fine">For Laravel 13 and PHP 8.4 or newer. MIT licensed.</p>
+  </div>
+</header>
+
+<section class="band" id="story">
+  <div class="wrap">
+    <span id="try"></span>
+    <div class="head">
+      <h2 id="modeh">One day of AI calls in a small app.</h2>
+      <p id="modep">Ann and Bob ask an app to summarize documents. Follow nine moments, from a first priced call to the next morning's check against the provider's report.</p>
+      <div class="modes" role="tablist" aria-label="How to explore">
+        <button type="button" role="tab" data-mode="story" aria-selected="true">Watch the story</button>
+        <button type="button" role="tab" data-mode="try" aria-selected="false">Try it yourself</button>
+      </div>
+    </div>
+    <div class="bar">
+      <div class="seg" role="group" aria-label="Explain it as">
+        <button type="button" data-view="plain" aria-pressed="true">Plain words</button>
+        <button type="button" data-view="dev" aria-pressed="false">Developer</button>
+      </div>
+      <div class="nav2" id="nav2">
+        <span id="count"></span>
+        <button type="button" id="prev">Back</button>
+        <button type="button" class="main" id="next">Next step</button>
+      </div>
+    </div>
+
+    <div class="tour">
+      <div id="storyCol">
+        <div class="card" aria-live="polite">
+          <div class="n" id="stepn"></div>
+          <h3 id="stept"></h3>
+          <div id="stepx"></div>
+          <div id="res"></div>
+        </div>
+        <ol class="steps" id="steps"></ol>
+      </div>
+      <div id="tryCol" hidden>
+        <div class="tcard">
+          <h3>Make a call</h3>
+          <div class="pick" role="group" aria-label="Who asks" id="whop"></div>
+          <div class="pick" role="group" aria-label="Model" id="modp"></div>
+          <div class="pick" role="group" aria-label="Prompt cache" id="cachep"></div>
+          <div class="acts">
+            <button type="button" class="main" data-out="accepted">Use the reply</button>
+            <button type="button" data-out="rejected">Reject the reply</button>
+            <button type="button" class="warn" data-out="failed">Provider fails</button>
+          </div>
+        </div>
+        <div class="tcard">
+          <h3>Your gate</h3>
+          <p>The gate charges for a settled call. Break it and see what happens to the reply and the record.</p>
+          <div class="pick" role="group" aria-label="Charging" id="chargep"></div>
+          <button type="button" id="retry">Run the retry command</button>
+        </div>
+        <div class="tcard">
+          <h3>Next morning</h3>
+          <p>Compare today's recorded tokens with the provider's usage report.</p>
+          <div class="pick" role="group" aria-label="Provider report" id="sharep"></div>
+          <button type="button" class="main" id="recon">Reconcile today</button>
+        </div>
+        <div class="acts"><button type="button" id="reset">Start over</button><button type="button" id="clean">Empty table</button></div>
+      </div>
+
+      <div>
+        <div class="book">
+          <h3>model_calls <small id="booksub"></small></h3>
+          <div class="scroll"><table class="stack"><thead><tr><th>Who</th><th>Model</th><th>Outcome</th><th class="n">Input</th><th class="n">Cache read</th><th class="n">Output</th><th class="n">Cost</th></tr></thead><tbody id="rows"></tbody></table></div>
+        </div>
+        <div class="side">
+          <div class="pane">
+            <h3>Today's caps <small style="font-weight:400;color:var(--soft)">3 per person</small></h3>
+            <div class="meter" id="caps"></div>
+          </div>
+          <div class="pane">
+            <h3>UsageReport</h3>
+            <div class="kv" id="report"></div>
+          </div>
+        </div>
+        <div class="pane recon" id="reconPane" hidden></div>
+        <p class="note">Sample data: Ann and Bob are made up, and the prices are examples, not current price lists. Everything runs in your browser with the package's own pricing rules. Nothing is sent or stored.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band blue">
+  <div class="wrap">
+    <h2>Three ideas carry the whole package</h2>
+    <div class="ideas">
+      <div><b>Every outcome is a row</b><span>Accepted, rejected and failed calls are all recorded, because the provider bills a reply you couldn't use too. Recording never fails the call it records.</span></div>
+      <div><b>Prices you keep, in their own currency</b><span>Uncached input, cache reads, cache writes and output are priced from a table in config, in nanos of the provider's currency. A model without a price is still recorded and flagged.</span></div>
+      <div><b>A gate decides, before and after</b><span>Each call is authorized before it's made, then settled or voided. The default gate enforces daily caps. Your own can reserve credit and charge exactly once, keyed on the call's id.</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="limits">
+  <div class="wrap two">
+    <div>
+      <h2>Estimates at list price. The invoice is the truth.</h2>
+      <p style="margin-top:14px">The tracker tells you what each call should have cost and how calls behaved. It doesn't replace the provider's invoice, and it says so.</p>
+      <p>That's why reconciliation exists: with an admin key, it reads the provider's own usage report and flags any model whose tokens drift by more than 2% or 1,000 tokens, whichever is more.</p>
+    </div>
+    <div class="scroll"><table class="stack">
+      <thead><tr><th>It does</th><th>It doesn't</th></tr></thead>
+      <tbody>
+        <tr><td>Price tokens per provider and model</td><td>Model discounts, taxes, batch pricing or tiered rates</td></tr>
+        <tr><td>Keep money in the provider's currency</td><td>Convert currencies. Your app does that with its own rates</td></tr>
+        <tr><td>Refuse calls past a daily cap</td><td>Guarantee the last slot under heavy concurrency</td></tr>
+        <tr><td>Compare tokens with the provider's report</td><td>Read invoices or reconcile without an admin key</td></tr>
+        <tr><td>Hand each finished call to your gate</td><td>Charge anyone by default</td></tr>
+      </tbody>
+    </table></div>
+  </div>
+</section>
+
+<section class="band" id="start" style="background:var(--panel)">
+  <div class="wrap two">
+    <div>
+      <h2>For developers: wrap the call, get a row</h2>
+      <p style="margin-top:14px">Add prices to <code>config/ai-cost-tracker.php</code> in nanos per token, so $3 per million tokens is <code>3_000</code>. The subject is what the call is for and the actor is who asked. Both are polymorphic, and the actor is optional.</p>
+      <div class="codehead"><span>Install</span><button type="button" data-copy="c1">Copy</button></div>
+      <pre id="c1">composer require ikidnapmyself/laravel-ai-cost-tracker
+php artisan vendor:publish --tag=ai-cost-tracker-config
+php artisan migrate</pre>
+      <div class="codehead"><span>Price a model</span><button type="button" data-copy="c3">Copy</button></div>
+      <pre id="c3">'prices' => [
+    'anthropic' => [
+        'claude-sonnet-4-5' => ['currency' => 'USD', 'input' => 3_000, 'output' => 15_000, 'cache_read' => 300, 'cache_write' => 3_750],
+    ],
+],</pre>
+      <h3 style="margin-top:24px">Commands</h3>
+      <div class="scroll"><table class="cmds"><tbody>
+        <tr><td>ai-cost-tracker:reconcile</td><td>Compare a UTC day's recorded tokens with the OpenAI and Anthropic usage reports. Yesterday by default.</td></tr>
+        <tr><td>ai-cost-tracker:retry-settlements</td><td>Run the gate again for every call whose settle or void threw.</td></tr>
+      </tbody></table></div>
+      <p class="note">Usage sources read OpenAI, Anthropic and Gemini replies, and <code>laravel/ai</code> responses through <code>LaravelAiUsage</code>. <code>UsageReport</code> gives cost, cache hit rate and savings, wasted tokens and p95 latency per model or per day. Tested on SQLite, MySQL and PostgreSQL.</p>
+    </div>
+    <div>
+      <div class="codehead" style="margin-top:0"><span>Track one call</span><button type="button" data-copy="c2">Copy</button></div>
+      <pre id="c2">use Ikidnapmyself\AiCostTracker\Tracker;
+use Ikidnapmyself\AiCostTracker\UsageRequest;
+
+$reply = app(Tracker::class)->track(
+    new UsageRequest('anthropic', 'claude-sonnet-4-5', subject: $document, actor: $user),
+    fn () => Http::withHeaders([...])
+        ->post('https://api.anthropic.com/v1/messages', [...])
+        ->throw()
+        ->json(),
+);</pre>
+      <div class="codehead"><span>Your own gate</span><button type="button" data-copy="c4">Copy</button></div>
+      <pre id="c4">final class CreditGate implements UsageGate
+{
+    public function __construct(private CapOnlyGate $caps) {}
+
+    public function authorize(UsageRequest $request): Authorization
+    {
+        $authorization = $this->caps->authorize($request);
+
+        return $authorization->withReference($this->reserve($authorization->id));
+    }
+
+    public function settle(Authorization $authorization, ModelCall $call): void
+    {
+        // Charge $call->cost_nanos in $call->currency, keyed on $authorization->id.
+    }
+
+    public function void(Authorization $authorization, ModelCall $call): void
+    {
+        // Release $authorization->reference.
+    }
+}</pre>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="checks">
+  <div class="wrap two">
+    <div>
+      <h2>Checked by GitHub Actions on every push</h2>
+      <p style="margin-top:14px">Each pull request runs the full test suite on two PHP versions against three databases. Provider HTTP calls are faked.</p>
+      <p>A separate job checks code style with Pint and types with PHPStan at level 8.</p>
+      <p><a href="https://github.com/ikidnapmyself/laravel-ai-cost-tracker/actions/workflows/ci.yml"><img src="https://github.com/ikidnapmyself/laravel-ai-cost-tracker/actions/workflows/ci.yml/badge.svg" alt="CI status" height="20"></a></p>
+      <p><a href="https://github.com/ikidnapmyself/laravel-ai-cost-tracker/actions">See every run on GitHub</a></p>
+    </div>
+    <div>
+      <div class="scroll"><table class="matrix">
+        <thead><tr><th>Job</th><th>SQLite</th><th>MySQL 8.4</th><th>PostgreSQL 17</th></tr></thead>
+        <tbody id="matrix"></tbody>
+      </table></div>
+      <p class="note">Each cell is one job in <code>.github/workflows/ci.yml</code>. The ✓ shows what the job covers, not a live result. The badge and the Actions page show live results.</p>
+    </div>
+  </div>
+</section>
+
+<footer class="band" style="padding-block:24px">
+  <div class="wrap">
+    <span>MIT licensed.</span>
+    <a href="https://github.com/ikidnapmyself/laravel-ai-cost-tracker">github.com/ikidnapmyself/laravel-ai-cost-tracker</a>
+  </div>
+</footer>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+const PRICES = {
+  'claude-sonnet-4-5': {p: 'anthropic', cur: 'USD', in: 3000, out: 15000, cr: 300, cw: 3750},
+  'gpt-5': {p: 'openai', cur: 'USD', in: 1250, out: 10000, cr: 125, cw: 1250},
+  'gemini-2.5-pro': {p: 'gemini', cur: null}
+};
+const CAP = 3, WHO = ['Ann', 'Bob'];
+const fmtN = n => n == null ? '' : n.toLocaleString('en-US');
+const money = (nanos, cur) => {
+  if (nanos == null) return '';
+  const v = nanos / 1e9;
+  const s = v === 0 ? '0' : v.toFixed(6).replace(/0+$/, '').replace(/\.$/, '');
+  return cur === 'USD' ? '$' + s : s + ' ' + cur;
+};
+const cost = (model, u) => {
+  const pr = PRICES[model];
+  if (!pr.cur || u.inT == null) return null;
+  return (u.inT - u.cr) * pr.in + u.cr * pr.cr + u.outT * pr.out;
+};
+let seq = 0;
+const call = (who, model, outcome, inT, cr, outT, extra = {}) => {
+  const u = outcome === 'failed' ? {inT: null, cr: null, outT: null} : {inT, cr, outT};
+  return {id: ++seq, who, model, outcome, ...u, cost: cost(model, u), cur: PRICES[model].cur, marked: false, ...extra};
+};
+
+const STEPS = [
+  {t: 'Ann asks for a summary',
+   plain: '<p>The app asks the tracker first. The gate checks Ann\'s cap and lets the call through. The model reads 1,200 tokens and writes 300.</p><p>One row is written and priced from the table in config: 1,200 input tokens at $3 per million, 300 output tokens at $15 per million.</p>',
+   dev: `$authorization = $tracker->authorize(\n    new UsageRequest('anthropic', 'claude-sonnet-4-5', subject: $doc, actor: $ann),\n);\n\n$call = $tracker->settle($authorization, new TokenUsage(inputTokens: 1_200, outputTokens: 300));\n\n$call->cost_nanos; // 8100000`,
+   res: ['Recorded and priced', '$0.0081, kept as 8,100,000 nanos of USD.'],
+   run: s => s.rows.push(call('Ann', 'claude-sonnet-4-5', 'accepted', 1200, 0, 300))},
+  {t: 'The second summary hits the prompt cache',
+   plain: '<p>Ann summarizes a longer document with the same instructions. 8,000 of the 10,000 input tokens come from the prompt cache, which costs a tenth of the normal input price.</p><p>Cache reads, cache writes, uncached input and output are each priced separately, so the saving shows up in the report.</p>',
+   dev: `new TokenUsage(\n    inputTokens: 10_000,      // every input token, cached or not\n    outputTokens: 400,\n    cacheReadTokens: 8_000,\n);\n\n// 2,000 × 3,000 + 8,000 × 300 + 400 × 15,000 = 14,400,000 nanos`,
+   res: ['$0.0144 instead of $0.036', 'The report shows the cache saved $0.0216 on this call.'],
+   run: s => s.rows.push(call('Ann', 'claude-sonnet-4-5', 'accepted', 10000, 8000, 400))},
+  {t: 'Bob\'s reply comes back broken',
+   plain: '<p>Bob\'s call to another model returns text the app can\'t parse. The provider still billed it, so it\'s recorded as rejected, with its tokens and cost.</p><p>The app tries again and the second reply works. A rejected call doesn\'t count against Bob\'s cap.</p>',
+   dev: `$usage = (new OpenAiUsage)->usage($reply);\n\n$tracker->void($authorization, $usage, ModelCallOutcome::Rejected);\n\n// Try again with a new authorization.\n$tracker->settle($tracker->authorize($request), $usage2);`,
+   res: ['Two rows, one wasted', '2,000 tokens and $0.006875 were spent on a reply nobody used.'],
+   run: s => { s.rows.push(call('Bob', 'gpt-5', 'rejected', 1500, 0, 500)); s.rows.push(call('Bob', 'gpt-5', 'accepted', 1500, 0, 450)); }},
+  {t: 'The provider is down',
+   plain: '<p>Bob\'s next call times out. The tracker records it as failed and passes the original error back to the app, which can show a message or try later.</p><p>No tokens, no cost, and it doesn\'t count against the cap.</p>',
+   dev: `$tracker->track($request, fn () => Http::post(...)->throw()->json());\n\n// The ConnectionException is rethrown.\n// A failed row is written first, and the gate's void() runs.`,
+   res: ['Recorded as failed', 'The error reached the app unchanged.'], bad: true,
+   run: s => s.rows.push(call('Bob', 'claude-sonnet-4-5', 'failed'))},
+  {t: 'A model nobody priced',
+   plain: '<p>A developer tries a new model but forgets to add its price. The call still goes through and is recorded with its tokens.</p><p>It has no cost and the report lists the model as unpriced, so the gap is visible instead of silently zero.</p>',
+   dev: `ModelCall::query()->unpriced()->count(); // 1\n\n$report->byModel($today, $today)['unpriced'];\n// ['gemini/gemini-2.5-pro']`,
+   res: ['Recorded, flagged unpriced', 'Add the price and new calls are costed from then on.'], bad: true,
+   run: s => s.rows.push(call('Ann', 'gemini-2.5-pro', 'accepted', 2000, 0, 600))},
+  {t: 'Ann hits her daily cap',
+   plain: '<p>The cap is three settled calls per person per day. Ann has used all three, so her fourth call is refused before anything is sent to the provider.</p><p>Nothing was billed, so nothing is recorded.</p>',
+   dev: `// config: 'caps' => ['daily_per_actor' => 3]\n\ntry {\n    $tracker->authorize($request);\n} catch (UsageRefused $e) {\n    $e->limit; // 3\n    $e->used;  // 3\n}`,
+   res: ['Refused before the call', 'UsageRefused: 3 of 3 calls used today.'], bad: true,
+   run: s => { s.refused = 'Ann'; }},
+  {t: 'Charging is down for a minute',
+   plain: '<p>The app uses its own gate, which charges people for each settled call. Bob\'s call succeeds, but the charging service is briefly down and the gate throws.</p><p>Bob still gets his reply. The row is marked as not settled, and an event tells the app what happened.</p>',
+   dev: `// Only authorize() may throw to the caller.\n// An exception from settle() or void() is reported, the row gets\n// settlement_failed_at, and SettlementFailed is dispatched.\n\nEvent::listen(SettlementFailed::class, fn ($e) => report($e->exception));`,
+   res: ['Reply returned, row marked', 'One call waits for its charge.'], bad: true,
+   run: s => { s.refused = null; s.rows.push(call('Bob', 'claude-sonnet-4-5', 'accepted', 800, 0, 200, {marked: true})); }},
+  {t: 'Fifteen minutes later',
+   plain: '<p>A scheduled command finds every marked row and runs the gate again. The charging service is back, so Bob is charged and the mark is cleared.</p><p>The retry uses the same id the first attempt had, so a gate keyed on it charges once, never twice.</p>',
+   dev: `Schedule::command('ai-cost-tracker:retry-settlements')\n    ->everyFifteenMinutes();\n\n// 1 settled.`,
+   res: ['1 settled', 'Charged once, with the call\'s original id.'],
+   run: s => s.rows.forEach(r => r.marked = false)},
+  {t: 'Next morning: reconcile',
+   plain: '<p>With an admin key, the tracker reads the provider\'s own usage report for yesterday and compares tokens per model.</p><p>Anthropic matches. OpenAI reports far more input than the app recorded: another service shares the organization\'s key. Setting the API key id limits the report to this app\'s key.</p>',
+   dev: `php artisan ai-cost-tracker:reconcile\n\n// openai gpt-5: input recorded 3,000, reported 6,200\n// Exit code 1\n\n// .env\nOPENAI_API_KEY_ID=key_...`,
+   res: ['One model off', 'The command fails so the drift gets noticed.'], bad: true,
+   run: s => { s.recon = reconcile(s, 3200); }}
+];
+
+function reconcile(s, extra) {
+  const by = {};
+  s.rows.filter(r => r.outcome !== 'failed' && PRICES[r.model].cur).forEach(r => {
+    const k = r.model;
+    by[k] ||= {p: PRICES[k].p, model: k, inT: 0, outT: 0};
+    by[k].inT += r.inT; by[k].outT += r.outT;
+  });
+  return Object.values(by).map(m => {
+    const rep = {inT: m.inT + (m.p === 'openai' ? extra : 0), outT: m.outT};
+    const off = ['inT', 'outT'].some(k => {
+      const a = m[k], b = rep[k];
+      return Math.abs(a - b) > Math.max(0.02 * Math.max(a, b), 1000);
+    });
+    return {...m, rep, off};
+  });
+}
+
+let view = 'plain', step = 0, mode = 'story';
+const state = () => ({rows: [], refused: null, recon: null});
+let s = state(), last = 0;
+
+function replay(n) {
+  seq = 0; s = state();
+  for (let i = 0; i <= n; i++) STEPS[i].run(s);
+}
+
+function renderTable() {
+  const rows = s.rows;
+  $('rows').innerHTML = rows.length ? rows.map(r => `<tr class="${r.id > last ? 'new' : ''}">
+    <td>${esc(r.who)}</td>
+    <td>${esc(r.model)}<span class="sub">${esc(PRICES[r.model].p)}</span></td>
+    <td><span class="tag ${r.outcome}">${r.outcome}</span>${r.marked ? ' <span class="tag flag">not settled</span>' : ''}</td>
+    <td class="n">${fmtN(r.inT)}</td><td class="n">${r.cr ? fmtN(r.cr) : ''}</td><td class="n">${fmtN(r.outT)}</td>
+    <td class="n">${r.cost == null ? (r.outcome === 'failed' ? '' : '<span class="tag none">unpriced</span>') : money(r.cost, r.cur)}</td>
+  </tr>`).join('') : '<tr><td colspan="7" style="color:var(--soft)">No calls yet.</td></tr>';
+  last = seq;
+  $('booksub').textContent = rows.length + (rows.length === 1 ? ' row' : ' rows');
+}
+
+function renderCaps() {
+  $('caps').innerHTML = WHO.map(w => {
+    const used = s.rows.filter(r => r.who === w && r.outcome === 'accepted').length;
+    const pct = Math.min(100, used / CAP * 100);
+    const note = s.refused === w ? ' <span class="fail">refused</span>' : '';
+    return `<div><div class="row"><span>${w}${note}</span><b>${used} of ${CAP}</b></div><div class="track"><i class="${used >= CAP ? 'full' : ''}" style="width:${pct}%"></i></div></div>`;
+  }).join('');
+}
+
+function renderReport() {
+  const r = s.rows;
+  const priced = r.filter(x => x.cost != null);
+  const total = priced.reduce((a, x) => a + x.cost, 0);
+  const unsettled = priced.filter(x => x.outcome !== 'accepted').reduce((a, x) => a + x.cost, 0);
+  const inT = r.reduce((a, x) => a + (x.inT || 0), 0), cr = r.reduce((a, x) => a + (x.cr || 0), 0);
+  const saved = r.filter(x => x.cost != null).reduce((a, x) => a + x.cr * (PRICES[x.model].in - PRICES[x.model].cr), 0);
+  const wasted = r.filter(x => x.outcome !== 'accepted').reduce((a, x) => a + (x.inT || 0) + (x.outT || 0), 0);
+  const unpriced = [...new Set(r.filter(x => !PRICES[x.model].cur).map(x => x.model))];
+  const marked = r.filter(x => x.marked).length;
+  const rows = [
+    ['Cost', money(total, 'USD')],
+    ['Not settled', money(unsettled, 'USD')],
+    ['Cache hit rate', inT ? Math.round(cr / inT * 100) + '%' : '0%'],
+    ['Cache saved', money(saved, 'USD')],
+    ['Wasted tokens', fmtN(wasted)],
+    ['Unpriced', unpriced.length ? `<span class="fail">${unpriced.map(esc).join(', ')}</span>` : 'none'],
+    ['Waiting to settle', marked ? `<span class="fail">${marked}</span>` : '0']
+  ];
+  $('report').innerHTML = rows.map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('');
+}
+
+function renderRecon() {
+  const p = $('reconPane');
+  if (!s.recon) { p.hidden = true; return; }
+  p.hidden = false;
+  const bad = s.recon.some(m => m.off);
+  const skipped = s.rows.some(r => PRICES[r.model].p === 'gemini') ? '<p class="note">Gemini has no billing driver, so its calls aren\'t compared.</p>' : '';
+  p.innerHTML = `<h3>Reconciliation <span class="${bad ? 'fail' : 'ok'}">${bad ? 'mismatch, exit code 1' : 'all within tolerance'}</span></h3>
+  <div class="scroll"><table class="stack"><thead><tr><th>Model</th><th class="n">Input recorded</th><th class="n">Input reported</th><th class="n">Output recorded</th><th class="n">Output reported</th></tr></thead><tbody>
+  ${s.recon.length ? s.recon.map(m => `<tr><td>${esc(m.p)}/${esc(m.model)}</td><td class="n">${fmtN(m.inT)}</td><td class="n ${m.off && m.inT !== m.rep.inT ? 'off' : ''}">${fmtN(m.rep.inT)}</td><td class="n">${fmtN(m.outT)}</td><td class="n">${fmtN(m.rep.outT)}</td></tr>`).join('') : '<tr><td colspan="5" style="color:var(--soft)">No priced calls to compare.</td></tr>'}
+  </tbody></table></div>${skipped}`;
+}
+
+function renderAll() { renderTable(); renderCaps(); renderReport(); renderRecon(); }
+
+function renderStep() {
+  const st = STEPS[step];
+  $('stepn').textContent = `Step ${step + 1} of ${STEPS.length}`;
+  $('stept').textContent = st.t;
+  $('stepx').innerHTML = view === 'dev' ? `<pre>${esc(st.dev)}</pre>` : st.plain;
+  $('res').innerHTML = `<div class="res ${st.bad ? 'bad' : ''}"><b>${st.res[0]}</b>${st.res[1]}</div>`;
+  $('count').textContent = `${step + 1} / ${STEPS.length}`;
+  $('prev').disabled = step === 0;
+  $('next').textContent = step === STEPS.length - 1 ? 'Try it yourself' : 'Next step';
+  $('steps').innerHTML = STEPS.map((x, i) => `<li class="${i < step ? 'done' : ''}"><button type="button" data-step="${i}" ${i === step ? 'aria-current="step"' : ''}><i>${i + 1}</i><span>${esc(x.t)}</span></button></li>`).join('');
+}
+
+function goStep(n) {
+  step = n;
+  if (step > 0) replay(step - 1); else { seq = 0; s = state(); }
+  last = seq;
+  STEPS[step].run(s);
+  renderStep(); renderAll();
+}
+
+/* Try mode */
+const pick = {who: 'Ann', model: 'claude-sonnet-4-5', cache: 'none', charge: 'up', share: 'own'};
+const PICKS = {
+  whop: ['who', WHO.map(w => [w, w])],
+  modp: ['model', Object.keys(PRICES).map(m => [m, m])],
+  cachep: ['cache', [['none', 'No cache'], ['hit', 'Cache hit']]],
+  chargep: ['charge', [['up', 'Charging works'], ['down', 'Charging is down']]],
+  sharep: ['share', [['own', 'Only this app uses the key'], ['shared', 'Another app shares it']]]
+};
+function renderPicks() {
+  for (const [id, [key, opts]] of Object.entries(PICKS)) {
+    $(id).innerHTML = opts.map(([v, l]) => `<button type="button" data-k="${key}" data-v="${esc(v)}" aria-pressed="${pick[key] === v}">${esc(l)}</button>`).join('');
+  }
+}
+
+let toastT;
+function toast(b, t, bad) {
+  const el = $('toast');
+  el.className = 'toast' + (bad ? ' bad' : '');
+  el.innerHTML = `<b>${b}</b>${t}`;
+  el.hidden = false;
+  clearTimeout(toastT);
+  toastT = setTimeout(() => el.hidden = true, 4200);
+}
+
+function tryCall(outcome) {
+  const used = s.rows.filter(r => r.who === pick.who && r.outcome === 'accepted').length;
+  if (used >= CAP) {
+    s.refused = pick.who; renderCaps();
+    return toast('UsageRefused', `${esc(pick.who)} has used ${used} of ${CAP} calls today. Nothing was sent, so nothing was recorded.`, true);
+  }
+  s.refused = null;
+  const inT = 1000 + Math.round(Math.random() * 40) * 100;
+  const cr = pick.cache === 'hit' ? Math.round(inT * 0.8 / 100) * 100 : 0;
+  const outT = 100 + Math.round(Math.random() * 20) * 25;
+  const marked = outcome !== 'failed' && pick.charge === 'down';
+  const r = call(pick.who, pick.model, outcome, inT, cr, outT, {marked});
+  s.rows.push(r); s.recon = null;
+  renderAll();
+  if (outcome === 'failed') toast('Recorded as failed', 'The provider\'s error was rethrown to the app.', true);
+  else if (marked) toast('Reply returned, row marked', 'The gate threw. The reply still reached the app, and SettlementFailed was dispatched.', true);
+  else if (r.cost == null) toast('Recorded, flagged unpriced', 'This model has no price in config.', true);
+  else toast(outcome === 'rejected' ? 'Recorded as rejected' : 'Recorded and priced', `${money(r.cost, r.cur)} at list price.`);
+}
+
+function setMode(m, scroll) {
+  mode = m;
+  document.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-selected', b.dataset.mode === m));
+  $('storyCol').hidden = m !== 'story';
+  $('tryCol').hidden = m !== 'try';
+  $('nav2').hidden = m !== 'story';
+  document.querySelector('.seg').hidden = m !== 'story';
+  $('modeh').textContent = m === 'story' ? 'One day of AI calls in a small app.' : 'Your turn: make some calls.';
+  $('modep').textContent = m === 'story'
+    ? 'Ann and Bob ask an app to summarize documents. Follow nine moments, from a first priced call to the next morning\'s check against the provider\'s report.'
+    : 'Pick who asks and which model answers. Use, reject or fail the call, break the charging, then reconcile. The cap is three settled calls per person.';
+  if (m === 'story') goStep(step);
+  else { renderPicks(); renderAll(); }
+  if (scroll) $('story').scrollIntoView({behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
+}
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('button,a');
+  if (!t) return;
+  if (t.dataset.modeLink) { e.preventDefault(); history.replaceState(null, '', '#' + t.dataset.modeLink); setMode(t.dataset.modeLink, true); return; }
+  if (t.dataset.mode) { history.replaceState(null, '', '#' + t.dataset.mode); setMode(t.dataset.mode); return; }
+  if (t.dataset.view) { view = t.dataset.view; document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-pressed', b === t)); renderStep(); return; }
+  if (t.dataset.step) { goStep(+t.dataset.step); return; }
+  if (t.dataset.k) { pick[t.dataset.k] = t.dataset.v; renderPicks(); return; }
+  if (t.dataset.out) { tryCall(t.dataset.out); return; }
+  if (t.dataset.copy) {
+    navigator.clipboard?.writeText($(t.dataset.copy).textContent).then(() => { t.textContent = 'Copied'; setTimeout(() => t.textContent = 'Copy', 1500); }, () => {});
+    return;
+  }
+  switch (t.id) {
+    case 'next': step < STEPS.length - 1 ? goStep(step + 1) : (history.replaceState(null, '', '#try'), setMode('try')); break;
+    case 'prev': if (step > 0) goStep(step - 1); break;
+    case 'retry': {
+      const m = s.rows.filter(r => r.marked);
+      if (!m.length) { toast('No failed settlements.', 'Nothing is waiting for the gate.'); break; }
+      if (pick.charge === 'down') { toast(`0 settled, ${m.length} still failing.`, 'Charging is still down. The command exits with a failure.', true); break; }
+      m.forEach(r => r.marked = false); renderAll();
+      toast(`${m.length} settled.`, 'Each retry used the call\'s original id, so nobody was charged twice.');
+      break;
+    }
+    case 'recon': s.recon = reconcile(s, pick.share === 'shared' ? 3200 + Math.round(Math.random() * 3000) : 0); renderRecon();
+      $('reconPane').scrollIntoView({block: 'nearest'}); break;
+    case 'reset': replay(STEPS.length - 1); s.recon = null; last = seq; renderAll(); break;
+    case 'clean': seq = 0; s = state(); last = 0; renderAll(); break;
+  }
+});
+
+$('matrix').innerHTML = [['Quality: Pint and PHPStan', '✓', '', ''], ['Tests on PHP 8.4', '✓', '✓', '✓'], ['Tests on PHP 8.5', '✓', '✓', '✓']]
+  .map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('');
+
+const start = location.hash === '#try' ? 'try' : 'story';
+replay(0); last = seq;
+if (start === 'try') { replay(STEPS.length - 1); s.recon = null; last = seq; }
+setMode(start);
+addEventListener('hashchange', () => { if (location.hash === '#try' || location.hash === '#story') setMode(location.hash.slice(1)); });
+}
+</script>
+</body>
+</html>
