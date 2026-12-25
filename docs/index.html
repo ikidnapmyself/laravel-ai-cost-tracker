@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Laravel AI cost tracker</title>
-<meta name="claude:search" content="Project site for a Laravel package that records every AI model call, prices its token usage from a price table, caps calls per day and reconciles recorded tokens against the provider's usage report. A guided nine-step story with sample data shows a priced call, a prompt cache hit, a rejected reply, a provider outage, an unpriced model, a daily cap, a failed charge and its retry, and a morning reconciliation, in plain words or code. Visitors can also make calls themselves. White page with a cobalt accent, like an interactive explainer or package landing page.">
+<meta name="claude:search" content="Project site for a Laravel package that records every AI model call, prices its token usage from a price table, caps calls per day and reconciles recorded tokens against the provider's usage report. A guided nine-step story with sample data shows a priced call, a prompt cache hit, a rejected reply, a provider outage, an unpriced model, a daily cap, a failed charge and its retry, and a morning reconciliation, in plain words or code. Visitors can also make calls themselves, and links lead to related ledger and billing packages. White page with a cobalt accent, like an interactive explainer or package landing page.">
 <meta name="description" content="Records every AI model call your Laravel app makes, prices its tokens, caps usage and reconciles it against what the provider reports.">
 <link rel="canonical" href="https://ikidnapmyself.github.io/laravel-ai-cost-tracker/">
 <meta property="og:type" content="website">
@@ -140,9 +140,11 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-betw
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);width:min(560px,calc(100% - 32px));background:var(--ink);color:var(--bg);border-radius:14px;padding:14px 18px;box-shadow:0 12px 40px rgba(0,0,0,.25);z-index:10;font-size:15px}
 .toast b{display:block}
 .toast.bad{background:var(--bad);color:#fff}
+.fam{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.fam .ctas{justify-content:flex-start;margin:4px 0 0}
 [hidden]{display:none!important}
 @media(max-width:960px){.tour,.two{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:700px){.ideas,.side{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:700px){.ideas,.side,.fam{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px}.stack td{display:flow-root;border:0;padding:3px 10px;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--soft)}.stack td:empty{display:none}}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
@@ -157,6 +159,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-betw
     <a href="#limits">What it isn't</a>
     <a href="#start">For developers</a>
     <a href="#checks">Checks</a>
+    <a href="#family">Related</a>
     <a href="https://github.com/ikidnapmyself/laravel-ai-cost-tracker">GitHub</a>
   </div>
 </nav>
@@ -365,6 +368,27 @@ $reply = app(Tracker::class)->track(
         <tbody id="matrix"></tbody>
       </table></div>
       <p class="note">Each cell is one job in <code>.github/workflows/ci.yml</code>. The ✓ shows what the job covers, not a live result. The badge and the Actions page show live results.</p>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="family" style="background:var(--panel)">
+  <div class="wrap">
+    <div class="head">
+      <h2>Part of a small family of packages</h2>
+      <p>Each one stands alone. Use them together to charge people for the AI calls they make.</p>
+    </div>
+    <div class="fam">
+      <div class="tcard">
+        <h3>laravel-double-entry-ledger</h3>
+        <p>A double-entry, multi-currency ledger. Every movement is written twice, every entry is sealed to the one before it, and closed months stay closed.</p>
+        <div class="ctas"><a class="btn main" href="https://ikidnapmyself.github.io/laravel-double-entry-ledger/">See how it works</a><a class="btn" href="https://github.com/ikidnapmyself/laravel-double-entry-ledger">GitHub</a></div>
+      </div>
+      <div class="tcard">
+        <h3>laravel-ai-billing <span class="tag none">coming soon</span></h3>
+        <p>Brings the two together: a gate for this tracker that reserves credit before a call and charges it once the call settles.</p>
+        <div class="ctas"><a class="btn" href="https://github.com/ikidnapmyself/laravel-ai-billing">Follow on GitHub</a></div>
+      </div>
     </div>
   </div>
 </section>
