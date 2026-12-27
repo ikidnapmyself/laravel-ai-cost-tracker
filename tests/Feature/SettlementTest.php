@@ -11,6 +11,8 @@ use Ikidnapmyself\AiCostTracker\Tests\Support\HoldingGate;
 use Ikidnapmyself\AiCostTracker\TokenUsage;
 use Ikidnapmyself\AiCostTracker\Tracker;
 use Ikidnapmyself\AiCostTracker\UsageRequest;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
 
@@ -248,4 +250,117 @@ it('leaves calls marked within the minimum age to finish settling', function () 
     $this->travel(61)->seconds();
 
     $this->artisan('ai-cost-tracker:retry-settlements')->expectsOutputToContain('1 settled.')->assertSuccessful();
+});
+
+it('does not retry an in-flight or already completed settlement', function (ModelCallOutcome $outcome) {
+    $gate = new class implements UsageGate
+    {
+        public int $calls = 0;
+
+        public ?Closure $during = null;
+
+        public function authorize(UsageRequest $request): Authorization
+        {
+            return new Authorization($request);
+        }
+
+        public function settle(Authorization $authorization, ModelCall $call): void
+        {
+            $this->calls++;
+            ($this->during)($call);
+        }
+
+        public function void(Authorization $authorization, ModelCall $call): void
+        {
+            $this->settle($authorization, $call);
+        }
+    };
+    app()->instance(UsageGate::class, $gate);
+    $tracker = app(Tracker::class);
+    $stale = null;
+    $gate->during = function (ModelCall $call) use (&$stale): void {
+        $stale = ModelCall::query()->findOrFail($call->id);
+        $this->travel(61)->seconds();
+
+        expect(app(Tracker::class)->retry($stale))->toBeFalse();
+        $this->artisan('ai-cost-tracker:retry-settlements')
+            ->expectsOutputToContain('0 settled, 1 still failing.')
+            ->assertFailed();
+    };
+    $authorization = $tracker->authorize(usageRequest());
+
+    $call = $outcome === ModelCallOutcome::Accepted
+        ? $tracker->settle($authorization, new TokenUsage(10, 5))
+        : $tracker->void($authorization, new TokenUsage(10, 5), $outcome);
+
+    expect($call?->fresh()->settlement_failed_at)->toBeNull()
+        ->and($tracker->retry($stale))->toBeTrue()
+        ->and($gate->calls)->toBe(1);
+})->with([ModelCallOutcome::Accepted, ModelCallOutcome::Rejected]);
+
+it('does not settle again when a retry completes before initial settlement', function () {
+    $gate = flakyGate();
+    $gate->failing = false;
+    $event = 'eloquent.created: '.ModelCall::class;
+    Event::listen($event, fn (ModelCall $call) => app(Tracker::class)->retry($call->fresh()));
+
+    try {
+        $tracker = app(Tracker::class);
+        $call = $tracker->settle($tracker->authorize(usageRequest()), new TokenUsage(10, 5));
+
+        expect($call?->fresh()->settlement_failed_at)->toBeNull()
+            ->and($gate->log)->toBe([['settle', $call->id, 'hold-1']]);
+    } finally {
+        Event::forget($event);
+    }
+});
+
+it('holds a SQLite write lock while the gate is running', function () {
+    if (DB::connection()->getDriverName() !== 'sqlite') {
+        $this->markTestSkipped('SQLite-specific lock behavior.');
+    }
+
+    $schema = DB::selectOne("select sql from sqlite_master where type = 'table' and name = 'model_calls'")->sql;
+    $path = tempnam(sys_get_temp_dir(), 'tracker-lock-');
+    $config = config('database.connections.sqlite');
+    $config['database'] = $path;
+    config(['database.connections.settlement_lock' => $config, 'database.connections.settlement_probe' => $config]);
+    DB::connection('settlement_lock')->unprepared($schema);
+    DB::connection('settlement_probe')->statement('PRAGMA busy_timeout = 1');
+    config(['ai-cost-tracker.database.connection' => 'settlement_lock']);
+
+    try {
+        $gate = new class implements UsageGate
+        {
+            public bool $blocked = false;
+
+            public function authorize(UsageRequest $request): Authorization
+            {
+                return new Authorization($request);
+            }
+
+            public function settle(Authorization $authorization, ModelCall $call): void
+            {
+                try {
+                    DB::connection('settlement_probe')->table($call->getTable())->where('id', $call->id)
+                        ->update(['settlement_failed_at' => null]);
+                } catch (QueryException $e) {
+                    $this->blocked = str_contains($e->getMessage(), 'database is locked');
+                }
+            }
+
+            public function void(Authorization $authorization, ModelCall $call): void {}
+        };
+        app()->instance(UsageGate::class, $gate);
+        $tracker = app(Tracker::class);
+        $call = $tracker->settle($tracker->authorize(usageRequest()), new TokenUsage(10, 5));
+
+        expect($gate->blocked)->toBeTrue()
+            ->and($call?->fresh()->settlement_failed_at)->toBeNull();
+    } finally {
+        config(['ai-cost-tracker.database.connection' => null]);
+        DB::purge('settlement_probe');
+        DB::purge('settlement_lock');
+        unlink($path);
+    }
 });

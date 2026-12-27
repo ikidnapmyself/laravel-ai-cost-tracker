@@ -195,13 +195,13 @@ By the time `settle` or `void` runs, the provider has answered and billed. The t
 
 The record is inserted with `settlement_failed_at` already set, and the mark is cleared once the gate succeeds. A process that dies between the insert and the gate leaves a marked call, not a lost one.
 
-`Tracker::retry($call)` runs the gate again with the same id and reference, and clears the mark when it succeeds. A retry calls the gate again, so a gate that keys on the authorization id charges once. To retry every marked call, run the command, for example on a schedule:
+`Tracker::retry($call)` runs the gate again for a marked call with the same id and reference, and clears the mark when it succeeds. A retry may call the gate again, so a gate that keys on the authorization id charges once. To retry every marked call, run the command, for example on a schedule:
 
 ```php
 Schedule::command('ai-cost-tracker:retry-settlements')->everyFifteenMinutes();
 ```
 
-It retries each marked call, names any whose subject no longer exists, and fails while any call is still failing. It skips calls marked in the last 60 seconds, which may still be settling. Change that with `--min-age=<seconds>`.
+It retries each marked call, names any whose subject no longer exists, and fails while any call is still failing. It skips calls marked in the last 60 seconds; change that with `--min-age=<seconds>`. Initial settlement and retries hold a database lock on the call until the gate finishes and the mark is updated. A retry waits for an in-flight settlement or reports a lock failure, and checks the mark again after acquiring the lock, even if the call is older than the minimum age. SQLite locks out other writers during this time. Inside an existing transaction, the record and lock are subject to that transaction. A crash releases the lock, but a gate may have completed before the mark was cleared, so the gate must still be idempotent.
 
 When recording failed too, there's no row to mark or retry, and the event is the only trace. A gate that charges should listen for `SettlementFailed` and keep what it needs from `$event->authorization` and `$event->call`, which are unsaved but carry the id, tokens and cost.
 

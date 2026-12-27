@@ -11,7 +11,7 @@ use InvalidArgumentException;
 final class RetrySettlementsCommand extends Command
 {
     protected $signature = 'ai-cost-tracker:retry-settlements
-        {--min-age=60 : Skip calls marked in the last N seconds, which may still be settling}';
+        {--min-age=60 : Skip calls marked in the last N seconds}';
 
     protected $description = 'Run the gate again for every call whose settle or void failed or never finished';
 

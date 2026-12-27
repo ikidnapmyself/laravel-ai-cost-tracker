@@ -25,6 +25,9 @@ use Throwable;
  */
 final class Tracker
 {
+    /** @var array<string, true> */
+    private static array $settling = [];
+
     public function __construct(
         private UsageGate $gate,
         private Prices $prices,
@@ -112,33 +115,83 @@ final class Tracker
             throw new InvalidArgumentException('Only a recorded call can be retried.');
         }
 
-        $subject = $call->subject;
+        return $this->withSettlementLock($call, function () use ($call): bool {
+            $subject = $call->subject;
 
-        if (! $subject instanceof Model) {
-            throw new InvalidArgumentException("The subject of model call {$call->id} no longer exists.");
-        }
+            if (! $subject instanceof Model) {
+                throw new InvalidArgumentException("The subject of model call {$call->id} no longer exists.");
+            }
 
-        $actor = $call->actor_type === null ? null : $call->actor;
-        $request = new UsageRequest($call->provider, $call->model, $subject, $actor instanceof Model ? $actor : null);
+            $actor = $call->actor_type === null ? null : $call->actor;
+            $request = new UsageRequest($call->provider, $call->model, $subject, $actor instanceof Model ? $actor : null);
 
-        if (! $this->pass(new Authorization($request, $call->reference, $call->id), $call)) {
-            return false;
-        }
+            if (! $this->pass(new Authorization($request, $call->reference, $call->id), $call)) {
+                return false;
+            }
 
-        if ($call->settlement_failed_at !== null) {
             $this->mark($call, null);
-        }
 
-        return true;
+            return true;
+        });
     }
 
     private function finish(Authorization $authorization, ModelCall $call): ?ModelCall
     {
-        if ($this->pass($authorization, $call) && $call->exists) {
-            $this->mark($call, null);
+        if (! $call->exists) {
+            $this->pass($authorization, $call);
+
+            return null;
         }
 
-        return $call->exists ? $call : null;
+        try {
+            $this->withSettlementLock($call, function () use ($authorization, $call): bool {
+                if (! $this->pass($authorization, $call)) {
+                    return false;
+                }
+
+                $this->mark($call, null);
+
+                return true;
+            });
+        } catch (Throwable $e) {
+            report($e);
+        }
+
+        return $call;
+    }
+
+    /** @param Closure(): bool $settle */
+    private function withSettlementLock(ModelCall $call, Closure $settle): bool
+    {
+        if (isset(self::$settling[$call->id])) {
+            return false;
+        }
+
+        self::$settling[$call->id] = true;
+
+        try {
+            $connection = $call->getConnection();
+
+            return $connection->transaction(function () use ($connection, $call, $settle): bool {
+                // SQLite ignores FOR UPDATE, so acquire its write lock before reading the marker.
+                $connection->table($call->getTable())->where('id', $call->id)
+                    ->update(['settlement_failed_at' => $connection->raw('settlement_failed_at')]);
+
+                $locked = $call->newQuery()->whereKey($call->id)->lockForUpdate()->firstOrFail();
+                $call->setRawAttributes($locked->getAttributes(), true);
+                $call->unsetRelations();
+
+                return $call->settlement_failed_at === null || $settle();
+            });
+        } catch (InvalidArgumentException $e) {
+            throw $e;
+        } catch (Throwable $e) {
+            report($e);
+
+            return false;
+        } finally {
+            unset(self::$settling[$call->id]);
+        }
     }
 
     private function pass(Authorization $authorization, ModelCall $call): bool
