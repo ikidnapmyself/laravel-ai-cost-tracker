@@ -79,3 +79,25 @@ it('reports the prompt cache hit rate per day', function () {
         ['date' => now()->toDateString(), 'hit_rate_bps' => 2_500],
     ]);
 });
+
+it('reports large cache hit rates without overflow', function (int $input, int $cacheRead, int $expected) {
+    calls()->create([
+        'input_tokens' => $input,
+        'cache_read_tokens' => $cacheRead,
+        'input_nanos' => 0,
+        'cache_read_nanos' => 0,
+    ]);
+
+    $now = CarbonImmutable::now();
+
+    expect(usageReport()->byModel($now, $now)['models'][0]['hit_rate_bps'])->toBe($expected)
+        ->and(usageReport()->dailyHitRate($now, $now)[0]['hit_rate_bps'])->toBe($expected);
+})->with([
+    [1_000_000_000_000_000, 1_000_000_000_000_000, 10_000],
+    [1_000_000_000_000_000, 999_999_999_999_999, 9_999],
+    [1_000_000_000_000_000, 1_500_000_000_000_000, 15_000],
+    [PHP_INT_MAX, PHP_INT_MAX - 1, 9_999],
+    [1_000_000_000_000_000, -999_999_999_999_999, -9_999],
+    [-1_000_000_000_000_000, 999_999_999_999_999, -9_999],
+    [PHP_INT_MIN, PHP_INT_MAX, -9_999],
+]);
