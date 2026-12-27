@@ -40,3 +40,11 @@ it('looks a price up by model name even when the name has dots', function () {
         ->and(app(Prices::class)->for('anthropic', 'claude-test-2'))->toBeNull()
         ->and(app(Prices::class)->for('acme', 'claude-test-1.5'))->toBeNull();
 });
+
+it('refuses to price a negative token count', function () {
+    Price::fromArray(['currency' => 'USD', 'input' => 1, 'output' => 1])->cost(new TokenUsage(10, -1));
+})->throws(InvalidArgumentException::class);
+
+it('refuses a cost too large for an integer instead of turning it into a float', function () {
+    Price::fromArray(['currency' => 'USD', 'input' => 2, 'output' => 1])->cost(new TokenUsage(PHP_INT_MAX, 0));
+})->throws(OverflowException::class);

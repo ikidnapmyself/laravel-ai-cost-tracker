@@ -179,3 +179,28 @@ it('leaves the caller transaction usable when recording fails', function () {
 
     expect(Document::count())->toBe(1);
 });
+
+it('records a call whose cost overflows, with its tokens and no cost', function () {
+    Exceptions::fake();
+    config(['ai-cost-tracker.prices.anthropic' => ['claude-test-1.5' => ['currency' => 'USD', 'input' => PHP_INT_MAX, 'output' => 1]]]);
+
+    $call = tracker()->settle(tracker()->authorize(usageRequest()), new TokenUsage(2, 0));
+
+    expect($call?->fresh())->input_tokens->toBe(2)->currency->toBe('USD')->cost_nanos->toBeNull();
+    Exceptions::assertReported(OverflowException::class);
+});
+
+it('records a call with a negative token count and no cost', function () {
+    Exceptions::fake();
+
+    $call = tracker()->settle(tracker()->authorize(usageRequest()), new TokenUsage(10, -1));
+
+    expect($call?->fresh())->output_tokens->toBe(-1)->cost_nanos->toBeNull();
+    Exceptions::assertReported(InvalidArgumentException::class);
+});
+
+it('stores token counts beyond the 32-bit range', function () {
+    $call = tracker()->settle(tracker()->authorize(usageRequest()), new TokenUsage(3_000_000_000, 0));
+
+    expect($call?->fresh()?->input_tokens)->toBe(3_000_000_000);
+});

@@ -18,4 +18,8 @@ First release, extracted from the AI cost tracking of an existing Laravel app.
 - Only `authorize` may throw. When the gate throws in `settle` or `void`, the reply still reaches the caller: the exception is reported, the record gets `settlement_failed_at`, `SettlementFailed` is dispatched, and `Tracker::retry()` runs the gate again.
 - `Authorization::withReference()` and a constructor-injectable `CapOnlyGate`, so a gate can wrap another.
 - `ModelCall::forSubject()` groups the calls behind one piece of work.
-- `ai-cost-tracker:retry-settlements` retries every call marked with `settlement_failed_at`.
+- A record is inserted with `settlement_failed_at` set and cleared once the gate succeeds, so a process that dies before the gate runs leaves a call to retry.
+- `ai-cost-tracker:retry-settlements` retries every marked call older than `--min-age` seconds, 60 by default.
+- Settlement and retries hold a database lock on the call while the gate runs, and a retry checks the mark again once it has the lock. On SQLite this locks out other writers until the gate finishes.
+- `Price::cost()` throws `InvalidArgumentException` for a negative token count and `OverflowException` for a cost too large for 64 bits. The tracker records such a call with its tokens and a null cost, and reports the exception.
+- Token columns are 64-bit, and the prompt-cache hit rate in `UsageReport` doesn't overflow on large counts.

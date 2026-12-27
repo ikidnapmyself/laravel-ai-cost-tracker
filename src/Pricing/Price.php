@@ -4,6 +4,7 @@ namespace Ikidnapmyself\AiCostTracker\Pricing;
 
 use Ikidnapmyself\AiCostTracker\TokenUsage;
 use InvalidArgumentException;
+use OverflowException;
 
 /**
  * A model's list price in nanos of the provider's currency per token.
@@ -50,13 +51,32 @@ final readonly class Price
 
     /**
      * Uncached input at the input price, cache reads and writes at their own, output at the output price.
+     *
+     * @throws InvalidArgumentException when a token count is negative
+     * @throws OverflowException when the cost doesn't fit in an integer
      */
     public function cost(TokenUsage $usage): int
     {
-        return $usage->uncachedInputTokens() * $this->input
-            + ($usage->cacheReadTokens ?? 0) * $this->cacheRead
-            + ($usage->cacheWriteTokens ?? 0) * $this->cacheWrite
-            + $usage->outputTokens * $this->output;
+        if (min($usage->inputTokens, $usage->outputTokens, $usage->cacheReadTokens ?? 0, $usage->cacheWriteTokens ?? 0) < 0) {
+            throw new InvalidArgumentException('Token counts may not be negative.');
+        }
+
+        $cost = 0;
+
+        foreach ([
+            [$usage->uncachedInputTokens(), $this->input],
+            [$usage->cacheReadTokens ?? 0, $this->cacheRead],
+            [$usage->cacheWriteTokens ?? 0, $this->cacheWrite],
+            [$usage->outputTokens, $this->output],
+        ] as [$tokens, $nanos]) {
+            if ($nanos > 0 && ($tokens > intdiv(PHP_INT_MAX, $nanos) || $tokens * $nanos > PHP_INT_MAX - $cost)) {
+                throw new OverflowException('The cost is too large for an integer of nanos.');
+            }
+
+            $cost += $tokens * $nanos;
+        }
+
+        return $cost;
     }
 
     /**

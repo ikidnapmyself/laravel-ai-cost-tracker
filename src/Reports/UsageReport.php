@@ -170,7 +170,33 @@ final class UsageReport
 
     private static function hitRate(int $cacheRead, int $input): ?int
     {
-        return $input === 0 ? null : intdiv($cacheRead * 10_000, $input);
+        if ($input === 0) {
+            return null;
+        }
+
+        $negative = ($cacheRead < 0) !== ($input < 0);
+        $cacheRead = $cacheRead > 0 ? -$cacheRead : $cacheRead;
+        $input = $input > 0 ? -$input : $input;
+        $whole = intdiv($cacheRead, $input);
+        $remainder = $cacheRead % $input;
+        $low = 0;
+        $high = 10_000;
+
+        // Compare negative magnitudes against the rounded-up threshold without overflowing.
+        while ($low < $high) {
+            $mid = intdiv($low + $high + 1, 2);
+            $threshold = intdiv($input, 10_000) * $mid + intdiv(($input % 10_000) * $mid - 9_999, 10_000);
+
+            if ($remainder <= $threshold) {
+                $low = $mid;
+            } else {
+                $high = $mid - 1;
+            }
+        }
+
+        $rate = $whole * 10_000 + $low;
+
+        return $negative ? -$rate : $rate;
     }
 
     /**

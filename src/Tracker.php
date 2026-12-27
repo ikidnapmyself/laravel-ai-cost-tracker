@@ -9,12 +9,14 @@ use Ikidnapmyself\AiCostTracker\Contracts\UsageSource;
 use Ikidnapmyself\AiCostTracker\Events\SettlementFailed;
 use Ikidnapmyself\AiCostTracker\Exceptions\UsageRefused;
 use Ikidnapmyself\AiCostTracker\Models\ModelCall;
+use Ikidnapmyself\AiCostTracker\Pricing\Price;
 use Ikidnapmyself\AiCostTracker\Pricing\Prices;
 use Illuminate\Contracts\Config\Repository;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Database\Eloquent\Model;
 use InvalidArgumentException;
+use OverflowException;
 use Throwable;
 
 /**
@@ -23,6 +25,9 @@ use Throwable;
  */
 final class Tracker
 {
+    /** @var array<string, true> */
+    private static array $settling = [];
+
     public function __construct(
         private UsageGate $gate,
         private Prices $prices,
@@ -46,10 +51,7 @@ final class Tracker
      */
     public function settle(Authorization $authorization, ?TokenUsage $usage, ?int $durationMs = null): ?ModelCall
     {
-        $call = $this->record($authorization, ModelCallOutcome::Accepted, $usage, $durationMs);
-        $this->pass($authorization, $call);
-
-        return $call->exists ? $call : null;
+        return $this->finish($authorization, $this->record($authorization, ModelCallOutcome::Accepted, $usage, $durationMs));
     }
 
     /**
@@ -70,10 +72,7 @@ final class Tracker
             throw new InvalidArgumentException('An accepted call is settled, not voided.');
         }
 
-        $call = $this->record($authorization, $outcome, $usage, $durationMs);
-        $this->pass($authorization, $call);
-
-        return $call->exists ? $call : null;
+        return $this->finish($authorization, $this->record($authorization, $outcome, $usage, $durationMs));
     }
 
     /**
@@ -116,24 +115,83 @@ final class Tracker
             throw new InvalidArgumentException('Only a recorded call can be retried.');
         }
 
-        $subject = $call->subject;
+        return $this->withSettlementLock($call, function () use ($call): bool {
+            $subject = $call->subject;
 
-        if (! $subject instanceof Model) {
-            throw new InvalidArgumentException("The subject of model call {$call->id} no longer exists.");
+            if (! $subject instanceof Model) {
+                throw new InvalidArgumentException("The subject of model call {$call->id} no longer exists.");
+            }
+
+            $actor = $call->actor_type === null ? null : $call->actor;
+            $request = new UsageRequest($call->provider, $call->model, $subject, $actor instanceof Model ? $actor : null);
+
+            if (! $this->pass(new Authorization($request, $call->reference, $call->id), $call)) {
+                return false;
+            }
+
+            $this->mark($call, null);
+
+            return true;
+        });
+    }
+
+    private function finish(Authorization $authorization, ModelCall $call): ?ModelCall
+    {
+        if (! $call->exists) {
+            $this->pass($authorization, $call);
+
+            return null;
         }
 
-        $actor = $call->actor_type === null ? null : $call->actor;
-        $request = new UsageRequest($call->provider, $call->model, $subject, $actor instanceof Model ? $actor : null);
+        try {
+            $this->withSettlementLock($call, function () use ($authorization, $call): bool {
+                if (! $this->pass($authorization, $call)) {
+                    return false;
+                }
 
-        if (! $this->pass(new Authorization($request, $call->reference, $call->id), $call)) {
+                $this->mark($call, null);
+
+                return true;
+            });
+        } catch (Throwable $e) {
+            report($e);
+        }
+
+        return $call;
+    }
+
+    /** @param Closure(): bool $settle */
+    private function withSettlementLock(ModelCall $call, Closure $settle): bool
+    {
+        if (isset(self::$settling[$call->id])) {
             return false;
         }
 
-        if ($call->settlement_failed_at !== null) {
-            $this->mark($call, null);
-        }
+        self::$settling[$call->id] = true;
 
-        return true;
+        try {
+            $connection = $call->getConnection();
+
+            return $connection->transaction(function () use ($connection, $call, $settle): bool {
+                // SQLite ignores FOR UPDATE, so acquire its write lock before reading the marker.
+                $connection->table($call->getTable())->where('id', $call->id)
+                    ->update(['settlement_failed_at' => $connection->raw('settlement_failed_at')]);
+
+                $locked = $call->newQuery()->whereKey($call->id)->lockForUpdate()->firstOrFail();
+                $call->setRawAttributes($locked->getAttributes(), true);
+                $call->unsetRelations();
+
+                return $call->settlement_failed_at === null || $settle();
+            });
+        } catch (InvalidArgumentException $e) {
+            throw $e;
+        } catch (Throwable $e) {
+            report($e);
+
+            return false;
+        } finally {
+            unset(self::$settling[$call->id]);
+        }
     }
 
     private function pass(Authorization $authorization, ModelCall $call): bool
@@ -173,7 +231,13 @@ final class Tracker
     private function record(Authorization $authorization, ModelCallOutcome $outcome, ?TokenUsage $usage, ?int $durationMs): ModelCall
     {
         $request = $authorization->request;
-        $call = (new ModelCall)->forceFill(['id' => $authorization->id, 'outcome' => $outcome, 'reference' => $authorization->reference]);
+        $call = (new ModelCall)->forceFill([
+            'id' => $authorization->id,
+            'outcome' => $outcome,
+            'reference' => $authorization->reference,
+            // Marked until the gate succeeds, so a process that dies before then leaves a call to retry.
+            'settlement_failed_at' => CarbonImmutable::now(),
+        ]);
 
         try {
             $price = $this->prices->for($request->provider, $request->model);
@@ -196,7 +260,7 @@ final class Tracker
                 'output_nanos' => $price?->output,
                 'cache_read_nanos' => $price?->cacheRead,
                 'cache_write_nanos' => $price?->cacheWrite,
-                'cost_nanos' => $price === null || $usage === null ? null : $price->cost($usage),
+                'cost_nanos' => $this->cost($price, $usage),
                 'duration_ms' => max(0, $durationMs ?? $authorization->elapsedMs()),
             ]);
             // A savepoint, so a failed insert inside the caller's transaction doesn't abort it on PostgreSQL.
@@ -206,6 +270,24 @@ final class Tracker
         }
 
         return $call;
+    }
+
+    /**
+     * Null when there's no price or no usage, or when the usage can't be priced. The call is recorded either way.
+     */
+    private function cost(?Price $price, ?TokenUsage $usage): ?int
+    {
+        if ($price === null || $usage === null) {
+            return null;
+        }
+
+        try {
+            return $price->cost($usage);
+        } catch (InvalidArgumentException|OverflowException $e) {
+            report($e);
+
+            return null;
+        }
     }
 
     private function usageOf(string $provider, mixed $response, ?UsageSource $source): ?TokenUsage
