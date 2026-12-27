@@ -13,7 +13,7 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
 /**
  * One call to a model provider and its list-price cost in the provider's currency. Its id is the id of the
  * call's Authorization. Rows are history. settlement_failed_at is an operational flag, the one column that changes
- * after the insert.
+ * after the insert: it's set on insert and cleared once the gate succeeds.
  *
  * @property string $id
  * @property string $subject_type
@@ -118,7 +118,8 @@ class ModelCall extends Model
     }
 
     /**
-     * Calls whose settle or void threw in the gate and haven't been retried successfully.
+     * Calls whose settle or void threw in the gate, or never finished, and haven't been retried successfully. A call
+     * is marked from its insert until the gate succeeds, so one still settling shows here for a moment.
      *
      * @param  Builder<self>  $query
      * @return Builder<self>

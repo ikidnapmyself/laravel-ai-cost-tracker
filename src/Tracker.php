@@ -9,12 +9,14 @@ use Ikidnapmyself\AiCostTracker\Contracts\UsageSource;
 use Ikidnapmyself\AiCostTracker\Events\SettlementFailed;
 use Ikidnapmyself\AiCostTracker\Exceptions\UsageRefused;
 use Ikidnapmyself\AiCostTracker\Models\ModelCall;
+use Ikidnapmyself\AiCostTracker\Pricing\Price;
 use Ikidnapmyself\AiCostTracker\Pricing\Prices;
 use Illuminate\Contracts\Config\Repository;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Database\Eloquent\Model;
 use InvalidArgumentException;
+use OverflowException;
 use Throwable;
 
 /**
@@ -46,10 +48,7 @@ final class Tracker
      */
     public function settle(Authorization $authorization, ?TokenUsage $usage, ?int $durationMs = null): ?ModelCall
     {
-        $call = $this->record($authorization, ModelCallOutcome::Accepted, $usage, $durationMs);
-        $this->pass($authorization, $call);
-
-        return $call->exists ? $call : null;
+        return $this->finish($authorization, $this->record($authorization, ModelCallOutcome::Accepted, $usage, $durationMs));
     }
 
     /**
@@ -70,10 +69,7 @@ final class Tracker
             throw new InvalidArgumentException('An accepted call is settled, not voided.');
         }
 
-        $call = $this->record($authorization, $outcome, $usage, $durationMs);
-        $this->pass($authorization, $call);
-
-        return $call->exists ? $call : null;
+        return $this->finish($authorization, $this->record($authorization, $outcome, $usage, $durationMs));
     }
 
     /**
@@ -136,6 +132,15 @@ final class Tracker
         return true;
     }
 
+    private function finish(Authorization $authorization, ModelCall $call): ?ModelCall
+    {
+        if ($this->pass($authorization, $call) && $call->exists) {
+            $this->mark($call, null);
+        }
+
+        return $call->exists ? $call : null;
+    }
+
     private function pass(Authorization $authorization, ModelCall $call): bool
     {
         try {
@@ -173,7 +178,13 @@ final class Tracker
     private function record(Authorization $authorization, ModelCallOutcome $outcome, ?TokenUsage $usage, ?int $durationMs): ModelCall
     {
         $request = $authorization->request;
-        $call = (new ModelCall)->forceFill(['id' => $authorization->id, 'outcome' => $outcome, 'reference' => $authorization->reference]);
+        $call = (new ModelCall)->forceFill([
+            'id' => $authorization->id,
+            'outcome' => $outcome,
+            'reference' => $authorization->reference,
+            // Marked until the gate succeeds, so a process that dies before then leaves a call to retry.
+            'settlement_failed_at' => CarbonImmutable::now(),
+        ]);
 
         try {
             $price = $this->prices->for($request->provider, $request->model);
@@ -196,7 +207,7 @@ final class Tracker
                 'output_nanos' => $price?->output,
                 'cache_read_nanos' => $price?->cacheRead,
                 'cache_write_nanos' => $price?->cacheWrite,
-                'cost_nanos' => $price === null || $usage === null ? null : $price->cost($usage),
+                'cost_nanos' => $this->cost($price, $usage),
                 'duration_ms' => max(0, $durationMs ?? $authorization->elapsedMs()),
             ]);
             // A savepoint, so a failed insert inside the caller's transaction doesn't abort it on PostgreSQL.
@@ -206,6 +217,24 @@ final class Tracker
         }
 
         return $call;
+    }
+
+    /**
+     * Null when there's no price or no usage, or when the usage can't be priced. The call is recorded either way.
+     */
+    private function cost(?Price $price, ?TokenUsage $usage): ?int
+    {
+        if ($price === null || $usage === null) {
+            return null;
+        }
+
+        try {
+            return $price->cost($usage);
+        } catch (InvalidArgumentException|OverflowException $e) {
+            report($e);
+
+            return null;
+        }
     }
 
     private function usageOf(string $provider, mixed $response, ?UsageSource $source): ?TokenUsage

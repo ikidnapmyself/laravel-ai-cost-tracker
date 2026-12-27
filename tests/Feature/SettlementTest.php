@@ -184,14 +184,14 @@ it('retries every failed settlement from the command', function () {
     $tracker->settle($tracker->authorize(usageRequest()), new TokenUsage(10, 5));
     $tracker->void($tracker->authorize(usageRequest()), new TokenUsage(10, 5), ModelCallOutcome::Rejected);
 
-    $this->artisan('ai-cost-tracker:retry-settlements')
+    $this->artisan('ai-cost-tracker:retry-settlements', ['--min-age' => 0])
         ->expectsOutputToContain('0 settled, 2 still failing.')
         ->assertFailed();
 
     $gate->failing = false;
 
-    $this->artisan('ai-cost-tracker:retry-settlements')->expectsOutputToContain('2 settled.')->assertSuccessful();
-    $this->artisan('ai-cost-tracker:retry-settlements')->expectsOutputToContain('No failed settlements.')->assertSuccessful();
+    $this->artisan('ai-cost-tracker:retry-settlements', ['--min-age' => 0])->expectsOutputToContain('2 settled.')->assertSuccessful();
+    $this->artisan('ai-cost-tracker:retry-settlements', ['--min-age' => 0])->expectsOutputToContain('No failed settlements.')->assertSuccessful();
     expect(ModelCall::query()->settlementFailed()->count())->toBe(0);
 });
 
@@ -204,8 +204,48 @@ it('names a call whose subject is gone and keeps going', function () {
     Document::query()->whereKey($gone->subject_id)->delete();
     $gate->failing = false;
 
-    $this->artisan('ai-cost-tracker:retry-settlements')
+    $this->artisan('ai-cost-tracker:retry-settlements', ['--min-age' => 0])
         ->expectsOutputToContain("The subject of model call {$gone->id} no longer exists.")
         ->expectsOutputToContain('1 settled, 1 still failing.')
         ->assertFailed();
+});
+
+it('marks the record before the gate runs, so a call is never left unsettled without a mark', function () {
+    $gate = new class implements UsageGate
+    {
+        public bool $markedDuringSettle = false;
+
+        public function authorize(UsageRequest $request): Authorization
+        {
+            return new Authorization($request);
+        }
+
+        public function settle(Authorization $authorization, ModelCall $call): void
+        {
+            $this->markedDuringSettle = ModelCall::query()->find($authorization->id)?->settlement_failed_at !== null;
+        }
+
+        public function void(Authorization $authorization, ModelCall $call): void {}
+    };
+    app()->instance(UsageGate::class, $gate);
+    $tracker = app(Tracker::class);
+
+    $call = $tracker->settle($tracker->authorize(usageRequest()), new TokenUsage(10, 5));
+
+    expect($gate->markedDuringSettle)->toBeTrue()
+        ->and($call?->fresh()?->settlement_failed_at)->toBeNull();
+});
+
+it('leaves calls marked within the minimum age to finish settling', function () {
+    Exceptions::fake();
+    $gate = flakyGate();
+    $tracker = app(Tracker::class);
+    $tracker->settle($tracker->authorize(usageRequest()), new TokenUsage(10, 5));
+    $gate->failing = false;
+
+    $this->artisan('ai-cost-tracker:retry-settlements')->expectsOutputToContain('No failed settlements.')->assertSuccessful();
+
+    $this->travel(61)->seconds();
+
+    $this->artisan('ai-cost-tracker:retry-settlements')->expectsOutputToContain('1 settled.')->assertSuccessful();
 });

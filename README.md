@@ -190,8 +190,10 @@ Only `authorize` may throw. Its exception reaches the caller before anything is 
 By the time `settle` or `void` runs, the provider has answered and billed. The tracker never lets an exception from either one reach the caller, so the reply is never lost. Instead it:
 
 - reports the exception,
-- sets `settlement_failed_at` on the record,
+- keeps `settlement_failed_at` set on the record,
 - dispatches `Ikidnapmyself\AiCostTracker\Events\SettlementFailed` with the authorization, the record and the exception.
+
+The record is inserted with `settlement_failed_at` already set, and the mark is cleared once the gate succeeds. A process that dies between the insert and the gate leaves a marked call, not a lost one.
 
 `Tracker::retry($call)` runs the gate again with the same id and reference, and clears the mark when it succeeds. A retry calls the gate again, so a gate that keys on the authorization id charges once. To retry every marked call, run the command, for example on a schedule:
 
@@ -199,7 +201,7 @@ By the time `settle` or `void` runs, the provider has answered and billed. The t
 Schedule::command('ai-cost-tracker:retry-settlements')->everyFifteenMinutes();
 ```
 
-It retries each marked call, names any whose subject no longer exists, and fails while any call is still failing.
+It retries each marked call, names any whose subject no longer exists, and fails while any call is still failing. It skips calls marked in the last 60 seconds, which may still be settling. Change that with `--min-age=<seconds>`.
 
 When recording failed too, there's no row to mark or retry, and the event is the only trace. A gate that charges should listen for `SettlementFailed` and keep what it needs from `$event->authorization` and `$event->call`, which are unsaved but carry the id, tokens and cost.
 
@@ -234,6 +236,8 @@ final class CreditGate implements UsageGate
 - `dailyHitRate($from, $to)`: the share of input tokens read from the prompt cache, per day.
 
 Each report lists its unpriced models. `ModelCall::query()->unpriced()` finds the unpriced calls themselves.
+
+A priced call keeps `cost_nanos` null when its usage can't be priced: a negative token count, or a cost too large for a 64-bit integer. The exception is reported and the call is still recorded with its tokens.
 
 Money stays in nanos of the provider's currency, and every row and report row carries its `currency`. Converting to the currency you show is up to your app, with its own rates. A billion nanos is one unit, so `$call->cost_nanos / 1e9 * $rate` is the cost in your currency.
 

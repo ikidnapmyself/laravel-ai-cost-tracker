@@ -2,6 +2,7 @@
 
 namespace Ikidnapmyself\AiCostTracker\Console;
 
+use Carbon\CarbonImmutable;
 use Ikidnapmyself\AiCostTracker\Models\ModelCall;
 use Ikidnapmyself\AiCostTracker\Tracker;
 use Illuminate\Console\Command;
@@ -9,16 +10,20 @@ use InvalidArgumentException;
 
 final class RetrySettlementsCommand extends Command
 {
-    protected $signature = 'ai-cost-tracker:retry-settlements';
+    protected $signature = 'ai-cost-tracker:retry-settlements
+        {--min-age=60 : Skip calls marked in the last N seconds, which may still be settling}';
 
-    protected $description = 'Run the gate again for every call whose settle or void failed';
+    protected $description = 'Run the gate again for every call whose settle or void failed or never finished';
 
     public function handle(Tracker $tracker): int
     {
         $retried = 0;
         $failed = 0;
 
-        ModelCall::query()->settlementFailed()->chunkById(100, function ($calls) use ($tracker, &$retried, &$failed): void {
+        $minAge = $this->option('min-age');
+        $markedBefore = CarbonImmutable::now()->subSeconds(is_numeric($minAge) ? max(0, (int) $minAge) : 60);
+
+        ModelCall::query()->settlementFailed()->where('settlement_failed_at', '<=', (new ModelCall)->fromDateTime($markedBefore))->chunkById(100, function ($calls) use ($tracker, &$retried, &$failed): void {
             foreach ($calls as $call) {
                 try {
                     $tracker->retry($call) ? $retried++ : $failed++;

@@ -24,10 +24,10 @@ return new class extends Migration
             $table->string('model', 191);
             $table->string('outcome', 16);
             $table->string('reference', 191)->nullable();
-            $table->integer('input_tokens')->nullable();
-            $table->integer('output_tokens')->nullable();
-            $table->integer('cache_read_tokens')->nullable();
-            $table->integer('cache_write_tokens')->nullable();
+            $table->bigInteger('input_tokens')->nullable();
+            $table->bigInteger('output_tokens')->nullable();
+            $table->bigInteger('cache_read_tokens')->nullable();
+            $table->bigInteger('cache_write_tokens')->nullable();
             $table->char('currency', 3)->nullable();
             $table->bigInteger('input_nanos')->nullable();
             $table->bigInteger('output_nanos')->nullable();
