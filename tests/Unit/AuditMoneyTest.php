@@ -1,6 +1,7 @@
 <?php
 
 use Ikidnapmyself\AiCostTracker\Pricing\Price;
+use Ikidnapmyself\AiCostTracker\Reports\UsageReport;
 use Ikidnapmyself\AiCostTracker\TokenUsage;
 use Ikidnapmyself\AiCostTracker\Usage\OpenAiUsage;
 
@@ -21,3 +22,9 @@ it('does not silently truncate fractional provider token counts', function () {
 it('rejects an unassigned currency code', function () {
     Price::fromArray(['currency' => 'ZZZ', 'input' => 1, 'output' => 1]);
 })->throws(InvalidArgumentException::class);
+
+it('calculates the hit rate without overflowing intermediate multiplication', function () {
+    $method = new ReflectionMethod(UsageReport::class, 'hitRate');
+
+    expect($method->invoke(null, PHP_INT_MAX, PHP_INT_MAX))->toBe(10_000);
+});

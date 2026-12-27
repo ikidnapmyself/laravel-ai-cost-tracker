@@ -3,6 +3,7 @@
 use Ikidnapmyself\AiCostTracker\Authorization;
 use Ikidnapmyself\AiCostTracker\Contracts\UsageGate;
 use Ikidnapmyself\AiCostTracker\Exceptions\UsageRefused;
+use Ikidnapmyself\AiCostTracker\Gates\CapOnlyGate;
 use Ikidnapmyself\AiCostTracker\Models\ModelCall;
 use Ikidnapmyself\AiCostTracker\TokenUsage;
 use Ikidnapmyself\AiCostTracker\Tracker;
@@ -18,6 +19,12 @@ it('reserves the last cap slot while a call is in flight', function () {
 
     expect(fn () => $tracker->authorize($request))->toThrow(UsageRefused::class);
 });
+
+it('rejects fractional cap configuration', function () {
+    config(['ai-cost-tracker.caps.daily_total' => 1.5]);
+
+    app(CapOnlyGate::class)->limit('daily_total');
+})->throws(InvalidArgumentException::class);
 
 it('records a call even when its calculated cost overflows', function () {
     Exceptions::fake();
@@ -82,4 +89,42 @@ it('retains the recorded call when a caller transaction rolls back after settlem
     }
 
     expect(ModelCall::query()->find($call?->id))->not->toBeNull();
+});
+
+it('reports a retry as failed when the failure marker cannot be cleared', function () {
+    Exceptions::fake();
+    $gate = new class implements UsageGate
+    {
+        public bool $fail = true;
+
+        public function authorize(UsageRequest $request): Authorization
+        {
+            return new Authorization($request);
+        }
+
+        public function settle(Authorization $authorization, ModelCall $call): void
+        {
+            if ($this->fail) {
+                throw new RuntimeException('settlement unavailable');
+            }
+        }
+
+        public function void(Authorization $authorization, ModelCall $call): void {}
+    };
+    app()->instance(UsageGate::class, $gate);
+    $tracker = app(Tracker::class);
+    $call = $tracker->settle($tracker->authorize(usageRequest()), new TokenUsage(10, 0));
+    $gate->fail = false;
+    ModelCall::updating(function (ModelCall $updated): void {
+        if ($updated->settlement_failed_at === null) {
+            throw new RuntimeException('marker update unavailable');
+        }
+    });
+
+    try {
+        expect($tracker->retry($call->fresh()))->toBeFalse()
+            ->and($call->fresh()->settlement_failed_at)->not->toBeNull();
+    } finally {
+        ModelCall::flushEventListeners();
+    }
 });
