@@ -2,6 +2,10 @@
 
 All notable changes to this package are listed here. It follows [Semantic Versioning](https://semver.org).
 
+## 0.1.1 - 2026-12-28
+
+- The Composer download leaves out the `docs/` site.
+
 ## 0.1.0 - 2026-12-28
 
 First release, extracted from the AI cost tracking of an existing Laravel app.
