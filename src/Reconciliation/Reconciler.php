@@ -4,9 +4,11 @@ namespace Ikidnapmyself\AiCostTracker\Reconciliation;
 
 use Carbon\CarbonImmutable;
 use Ikidnapmyself\AiCostTracker\Contracts\ProviderBilling;
+use Ikidnapmyself\AiCostTracker\Events\UsageReconciled;
 use Ikidnapmyself\AiCostTracker\Models\ModelCall;
 use Illuminate\Contracts\Config\Repository;
 use Illuminate\Contracts\Container\Container;
+use Illuminate\Contracts\Events\Dispatcher;
 use InvalidArgumentException;
 use Throwable;
 
@@ -19,7 +21,7 @@ use Throwable;
  */
 final class Reconciler
 {
-    public function __construct(private Container $container, private Repository $config) {}
+    public function __construct(private Container $container, private Repository $config, private Dispatcher $events) {}
 
     public function day(CarbonImmutable $day): Reconciliation
     {
@@ -66,7 +68,15 @@ final class Reconciler
             default => ReconciliationStatus::Failed,
         };
 
-        return new Reconciliation($status, $day, $findings, $skipped);
+        $reconciliation = new Reconciliation($status, $day, $findings, $skipped);
+
+        try {
+            $this->events->dispatch(new UsageReconciled($reconciliation));
+        } catch (Throwable $e) {
+            report($e);
+        }
+
+        return $reconciliation;
     }
 
     /**
