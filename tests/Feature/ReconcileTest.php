@@ -3,11 +3,14 @@
 use Carbon\CarbonImmutable;
 use Ikidnapmyself\AiCostTracker\Billing\AnthropicBilling;
 use Ikidnapmyself\AiCostTracker\Billing\OpenAiBilling;
+use Ikidnapmyself\AiCostTracker\Events\UsageReconciled;
 use Ikidnapmyself\AiCostTracker\ModelCallOutcome;
 use Ikidnapmyself\AiCostTracker\Reconciliation\Reconciler;
 use Ikidnapmyself\AiCostTracker\Reconciliation\Reconciliation;
 use Ikidnapmyself\AiCostTracker\Reconciliation\ReconciliationStatus;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Http;
 
 function reconcile(string $day = '2026-10-16'): Reconciliation
@@ -161,4 +164,29 @@ it('compares the UTC day when the app runs in another timezone', function () {
     Http::fake([AnthropicBilling::URL.'*' => Http::response(anthropicPage([anthropicResult(50_000, 0)]))]);
 
     expect(reconcile()->status)->toBe(ReconciliationStatus::Passed);
+});
+
+it('dispatches the result once for every status', function (?string $adminKey, int $billed, ReconciliationStatus $status) {
+    Event::fake([UsageReconciled::class]);
+    config(['ai-cost-tracker.billing.anthropic.admin_key' => $adminKey]);
+    Http::preventStrayRequests();
+    Http::fake([AnthropicBilling::URL.'*' => Http::response(anthropicPage([anthropicResult($billed, 0)]))]);
+
+    $result = reconcile();
+
+    expect($result->status)->toBe($status);
+    Event::assertDispatchedTimes(UsageReconciled::class, 1);
+    Event::assertDispatched(UsageReconciled::class, fn (UsageReconciled $event): bool => $event->reconciliation === $result);
+})->with([
+    'passed' => ['sk-ant-admin-test', 0, ReconciliationStatus::Passed],
+    'failed' => ['sk-ant-admin-test', 5_000, ReconciliationStatus::Failed],
+    'skipped' => [null, 0, ReconciliationStatus::Skipped],
+]);
+
+it('reports a failing reconciliation listener and still returns the result', function () {
+    Exceptions::fake();
+    Event::listen(UsageReconciled::class, fn () => throw new DomainException('listener down'));
+
+    expect(reconcile()->status)->toBe(ReconciliationStatus::Skipped);
+    Exceptions::assertReported(DomainException::class);
 });

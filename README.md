@@ -265,7 +265,25 @@ use Illuminate\Support\Facades\Schedule;
 Schedule::command('ai-cost-tracker:reconcile')->dailyAt('06:00');
 ```
 
-`Reconciler::day($day)` returns the same result as an object. Add a provider by implementing `ProviderBilling` and listing it under `billing.drivers`.
+`Reconciler::day($day)` returns the same result as an object. Every run, from the command or from code, also dispatches `UsageReconciled` with that result, whether it passed, failed or was skipped. Listen for it to send an alert, for example when a missing admin key means nothing was checked:
+
+```php
+use Ikidnapmyself\AiCostTracker\Events\UsageReconciled;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Log;
+
+Event::listen(function (UsageReconciled $event): void {
+    $result = $event->reconciliation;
+
+    if (! $result->passed()) {
+        Log::warning("AI usage {$result->status->value} for {$result->day->toDateString()}", [...$result->findings, ...$result->skipped]);
+    }
+});
+```
+
+A provider skipped while another one was checked is listed in `skipped`, and the status can still be passed. An exception from a listener is reported and doesn't change the result.
+
+Add a provider by implementing `ProviderBilling` and listing it under `billing.drivers`.
 
 ## Configuration
 
